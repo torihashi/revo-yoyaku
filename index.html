@@ -2,7 +2,7 @@
 <html lang="ja">
 <head>
 <meta charset="UTF-8" />
-<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=5.0, user-scalable=yes" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=5.0, user-scalable=yes, viewport-fit=cover" />
 <meta name="theme-color" content="#C8201D" />
 <meta name="apple-mobile-web-app-capable" content="yes" />
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
@@ -51,6 +51,7 @@ body[data-store="revolverd"] {
 }
 * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
 html, body {
+  height: 100%;
   margin: 0; padding: 0;
   background: var(--bg);
   color: var(--text);
@@ -58,7 +59,11 @@ html, body {
   font-size: 16px;
   line-height: 1.5;
 }
-body { padding-bottom: 96px; }
+body {
+  display: flex; flex-direction: column;
+  height: 100vh; height: 100dvh;
+  overflow: hidden; padding-bottom: 0;
+}
 header {
   background: linear-gradient(135deg, var(--primary) 0%, var(--primary-dark) 100%);
   color: white;
@@ -74,7 +79,11 @@ header .badge {
   padding: 2px 7px; border-radius: 10px;
   font-size: 10px; font-weight: 600;
 }
-main { padding: 16px; max-width: 540px; margin: 0 auto; }
+main {
+  flex: 1 1 auto; min-height: 0; width: 100%;
+  overflow-y: auto; -webkit-overflow-scrolling: touch;
+  padding: 16px; max-width: 540px; margin: 0 auto;
+}
 .card {
   background: var(--card);
   border-radius: 14px;
@@ -109,7 +118,7 @@ main { padding: 16px; max-width: 540px; margin: 0 auto; }
 /* スクロール時に表示日を固定 */
 .field.sticky-date {
   position: sticky;
-  top: 56px;
+  top: 0;
   background: var(--card);
   z-index: 45;
   padding: 8px 0 10px;
@@ -1595,9 +1604,9 @@ select.time-select option:disabled { color: #aaa; }
 .summary-row .value { font-weight: 600; }
 
 .bottom-nav {
-  position: fixed; bottom: 0; left: 0; right: 0;
+  position: static; flex: 0 0 auto;
   background: var(--card); border-top: 1px solid var(--border);
-  display: flex; padding: 6px 0; z-index: 100;
+  display: flex; padding: 6px 0 env(safe-area-inset-bottom); z-index: 100;
 }
 .bottom-nav button {
   flex: 1; background: transparent; border: none;
@@ -9449,7 +9458,7 @@ function confirmReservation() {
       submitBtn.textContent = 'この内容で予約を確定する';
     }
     state.step = 3;
-    window.scrollTo({ top: 0, behavior: 'smooth' });
+    document.querySelector('main').scrollTo({ top: 0, behavior: 'smooth' });
   } catch (err) {
     alert('予約確認でエラーが出ました: ' + String(err));
   }
@@ -11372,7 +11381,7 @@ function startTakeoutFlow(dateOverride) {
   document.getElementById('stepT1').classList.remove('hidden');
   document.getElementById('stepT2').classList.add('hidden');
   document.getElementById('stepT3').classList.add('hidden');
-  window.scrollTo({ top: 0, behavior: 'smooth' });
+  document.querySelector('main').scrollTo({ top: 0, behavior: 'smooth' });
 }
 
 function renderTakeoutTimeGrid() {
@@ -11424,7 +11433,7 @@ function proceedToTakeoutProducts() {
   document.getElementById('stepT1').classList.add('hidden');
   document.getElementById('stepT2').classList.remove('hidden');
   setTimeout(function() { setupHandwriting('takeoutMemoCanvas'); }, 100);
-  window.scrollTo({ top: 0, behavior: 'smooth' });
+  document.querySelector('main').scrollTo({ top: 0, behavior: 'smooth' });
 }
 
 function backToTakeoutTime() {
@@ -11635,7 +11644,7 @@ function confirmTakeout() {
 
   document.getElementById('stepT2').classList.add('hidden');
   document.getElementById('stepT3').classList.remove('hidden');
-  window.scrollTo({ top: 0, behavior: 'smooth' });
+  document.querySelector('main').scrollTo({ top: 0, behavior: 'smooth' });
 }
 
 function submitTakeout() {
@@ -12902,9 +12911,10 @@ function scrollAfterCalendarDateTap(inputId) {
   const target = targetId ? document.getElementById(targetId) : null;
   if (!target) return;
   setTimeout(function() {
-    const headerOffset = 46;
-    const y = target.getBoundingClientRect().top + window.pageYOffset - headerOffset;
-    window.scrollTo({ top: Math.max(0, y), behavior: 'smooth' });
+    const scroller = document.querySelector('main');
+    if (!scroller) return;
+    const y = target.getBoundingClientRect().top - scroller.getBoundingClientRect().top + scroller.scrollTop;
+    scroller.scrollTo({ top: Math.max(0, y), behavior: 'smooth' });
   }, 80);
 }
 
