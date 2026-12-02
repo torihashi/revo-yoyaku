@@ -1,0 +1,98 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="仕入れ・経費管理">
+<title>仕入れ・経費管理を開く</title>
+<style>
+  body { font-family: -apple-system, "Hiragino Sans", sans-serif; margin: 0; padding: 24px 18px; background: #f6f4ef; color: #222; }
+  .card { background: #fff; border-radius: 14px; padding: 22px 18px; max-width: 520px; margin: 24px auto; box-shadow: 0 1px 4px rgba(0,0,0,.08); }
+  h1 { font-size: 20px; margin: 0 0 10px; }
+  p { font-size: 15px; line-height: 1.7; margin: 8px 0; }
+  .note { color: #666; font-size: 13px; }
+  button { display: block; width: 100%; padding: 16px; font-size: 17px; font-weight: 700; color: #fff; background: #2f7d4f; border: 0; border-radius: 10px; margin-top: 16px; }
+  button.sub { background: #666; font-weight: 400; font-size: 15px; }
+  ol { font-size: 15px; line-height: 1.8; padding-left: 20px; }
+  .hidden { display: none; }
+</style>
+</head>
+<body>
+<div class="card">
+  <!-- 合言葉を受け取って保存した直後 -->
+  <div id="v-setup" class="hidden">
+    <h1>設定できました</h1>
+    <p>このページを<b>ホーム画面に追加</b>してください。次回からは、そのアイコンを開くだけでPINなしで入れます。</p>
+    <ol>
+      <li>下の「アプリを開く」で一度アプリが開くことを確認</li>
+      <li>このページに戻って、Safariの共有ボタン（□に↑）→「ホーム画面に追加」</li>
+      <li>古いアイコンは消してください（古い方を開くとPINを聞かれます）</li>
+    </ol>
+    <p class="note">すでに追加済みの人は、追加し直さなくて大丈夫です。そのまま「アプリを開く」を押してください。</p>
+    <button id="b-open1">アプリを開く</button>
+  </div>
+
+  <!-- 保存済みの合言葉で自動で開く -->
+  <div id="v-auto" class="hidden">
+    <h1>仕入れ・経費管理</h1>
+    <p>アプリを開いています…</p>
+    <button id="b-open2">すぐ開く</button>
+  </div>
+
+  <!-- 合言葉が無い／切れている -->
+  <div id="v-none" class="hidden">
+    <h1>仕入れ・経費管理</h1>
+    <p id="noneMsg">PINなしで開く設定がこの端末にありません。下のボタンからアプリを開いてPINでログインすると、「次回からPINなしで開く」という案内が出るので、そのリンクを開いてください。このページに合言葉が保存され、次回からPINなしで開けます。</p>
+    <button id="b-open3">アプリを開く（PINログイン）</button>
+  </div>
+</div>
+
+<script>
+(function () {
+  var EXEC_URL = 'https://script.google.com/macros/s/AKfycbyQ5_WDYGeE7YoTpf1aGQmJHeGOMPwjtxyAB-IecHDGNsW1xZKu5Yg--4BHB6uAT5zd/exec';
+  var KEY = 'shiire_app_token_v1';
+
+  function tokenExpiry(t) {
+    try {
+      var b = String(t).split('.')[0].replace(/-/g, '+').replace(/_/g, '/');
+      var o = JSON.parse(decodeURIComponent(escape(atob(b + '==='.slice((b.length + 3) % 4)))));
+      return (o && o.e) ? o.e : 0;
+    } catch (e) { return 0; }
+  }
+  function valid(t) { return !!t && String(t).indexOf('.') > 0 && tokenExpiry(t) > Date.now(); }
+  function openApp(t) { location.replace(EXEC_URL + (t ? '?t=' + encodeURIComponent(t) : '')); }
+  function show(id) {
+    ['v-setup', 'v-auto', 'v-none'].forEach(function (v) {
+      document.getElementById(v).classList.toggle('hidden', v !== id);
+    });
+  }
+
+  var q = new URLSearchParams(location.search).get('t') || '';
+  var saved = '';
+  try { saved = localStorage.getItem(KEY) || ''; } catch (e) { /* 保存できない環境では毎回リンクから */ }
+
+  if (q && valid(q)) {
+    // 合言葉を受け取った：このページ（GitHub Pages）の保存領域にしまう。URLからは消す。
+    try { localStorage.setItem(KEY, q); saved = q; } catch (e) { /* ignore */ }
+    history.replaceState(null, '', location.pathname);
+    show('v-setup');
+    document.getElementById('b-open1').addEventListener('click', function () { openApp(q); });
+    return;
+  }
+  if (q && !valid(q)) {
+    document.getElementById('noneMsg').textContent = 'リンクの有効期限が切れています。下のボタンからアプリを開いてPINでログインすると、新しい案内リンクが出るので、それを開いてください。';
+  }
+  if (valid(saved)) {
+    show('v-auto');
+    document.getElementById('b-open2').addEventListener('click', function () { openApp(saved); });
+    setTimeout(function () { openApp(saved); }, 700);
+    return;
+  }
+  if (saved) { try { localStorage.removeItem(KEY); } catch (e) { /* ignore */ } }
+  show('v-none');
+  document.getElementById('b-open3').addEventListener('click', function () { openApp(''); });
+})();
+</script>
+</body>
+</html>
