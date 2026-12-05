@@ -10326,6 +10326,11 @@ function openEditModal(resId) {
 
     // Webhook で GCal も更新
     if (isWebhookConfigured() && r.gcalEventId) {
+      // ★ 修正 (2026-12-05): 送信開始時点で同期待ちフラグを立てる。
+      //   旧: フラグは送信失敗時にしか付かず、送信中に60秒自動同期が走ると
+      //       GCal側の古い内容で上書きされ、人数が「5→6→5」と戻る不具合があった。
+      r._needsGcalUpdate = true;
+      try { saveReservations(); } catch (e) {}
       updateSyncStatus('編集を同期中...', '#ef6c00');
       const startDate = new Date(r.date + 'T' + r.time + ':00');
       const endDate   = new Date(startDate.getTime() + 2 * 60 * 60 * 1000);
@@ -10660,6 +10665,11 @@ function openTakeoutEditModal(resId) {
     if (typeof renderSeatMap === 'function') renderSeatMap();
 
     if (isWebhookConfigured() && r.gcalEventId) {
+      // ★ 修正 (2026-12-05): 送信開始時点で同期待ちフラグを立てる。
+      //   旧: フラグは送信失敗時にしか付かず、送信中に60秒自動同期が走ると
+      //       GCal側の古い内容で上書きされ、人数が「5→6→5」と戻る不具合があった。
+      r._needsGcalUpdate = true;
+      try { saveReservations(); } catch (e) {}
       updateSyncStatus('編集を同期中...', '#ef6c00');
       const startDate = new Date(r.date + 'T' + r.time + ':00');
       const endDate   = new Date(startDate.getTime() + 15 * 60 * 1000);
