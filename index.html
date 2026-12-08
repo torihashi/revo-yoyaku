@@ -6696,8 +6696,12 @@ function mergeFromCalendar(items, syncedStores) {
         return;
       }
       let changed = false;
-      // 店舗情報（既存予約に未設定なら同期データで補完）
-      if (ev.store && !existing.store) {
+      // 店舗情報（カレンダー側を正として同期する）
+      // ★ 修正 (2026-12-08): 旧仕様は「未設定なら補完」だけで、入っている店舗は書き換えなかった。
+      //   そのため、リボで入れた予約を Googleカレンダー側で鳥はしへ移しても
+      //   PWA では元の店舗のまま残り、移動先の店舗に表示されなかった。
+      //   gcalEventId で一致した同一イベントなので、店舗が違えばカレンダー側へ合わせる。
+      if (ev.store && existing.store !== ev.store) {
         existing.store = ev.store; changed = true;
       }
       // ★ Claude (2026-07-14): 誤った createdAt（旧仕様で ev.start＝予約日 が入っていたもの）を補正
