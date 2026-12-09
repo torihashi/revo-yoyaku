@@ -4589,14 +4589,14 @@ function _renderStaffHistoryDetailInner(data, showRefreshing) {
 }
 
 // ★ (2026-12-09): 年間合計（支払いベース）の集計と表示
-//   支払日は翌月5日: 「Y年 1/5〜12/5 支払い分」= 給与月 (Y-1)年12月分 〜 Y年11月分。
-//   表示中の給与月が12月なら支払いは翌年1/5なので Y = year+1、それ以外は Y = year。
+//   「Y年 1/5〜12/5 支払い分」= 給与月 (Y-1)年12月分 〜 Y年11月分。Y は表示中の年そのまま
+//   （12月分を見ている時も、その年の支払い年として数える。本人の指定 2026-12-09）。
 //   給料明細履歴（getPaySlip）を対象12ヶ月分並列取得し、支給合計を合算する。未確定の月は含まない。
 let _annualPayCache = {};
 async function _renderAnnualPayTotal(staffName, year, month) {
   const box = document.getElementById('annualPayTotalBox');
   if (!box || !staffName) return;
-  const payYear = (month === 12) ? year + 1 : year;
+  const payYear = year;
   const cacheKey = staffName + '|' + payYear;
   let pending = _annualPayCache[cacheKey];
   if (!pending) {
