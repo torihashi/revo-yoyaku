@@ -4561,6 +4561,10 @@ function _renderStaffHistoryDetailInner(data, showRefreshing) {
         + '</div>';
     });
     html += '<div class="hist-summary" style="background:#e3f2fd;color:#0d47a1;"><span>実績（過去）</span><span>' + actualDays + '日 / ' + fmtH(totalMin) + ' / 深夜 ' + fmtH(totalNightMin) + '</span></div>';
+    // ★ (2026-12-09): 年間合計（1/5〜12/5支払い分＝前年12月分〜当年11月分）の表示欄（管理者のみ・扶養130万円の管理用）
+    if (currentUser && currentUser.isAdmin) {
+      html += '<div id="annualPayTotalBox" style="margin-top:4px;padding:6px 8px;background:#e8f5e9;border:1px solid #66bb6a;border-radius:6px;font-size:12px;color:#1b5e20;">💴 年間合計 読み込み中...</div>';
+    }
     if (plannedDays > 0) {
       html += '<div class="hist-summary" style="background:#ffebee;color:#c62828;"><span>予定（未来）</span><span>' + plannedDays + '日 / ' + fmtH(plannedMin) + ' / 深夜 ' + fmtH(plannedNightMin) + '</span></div>';
     }
@@ -4579,8 +4583,57 @@ function _renderStaffHistoryDetailInner(data, showRefreshing) {
     // 給料確定セクションの中身を非同期で描画
     if (currentUser && currentUser.isAdmin) {
       try { renderPaySlipConfirm(_staffHistoryDetailState.name, _staffHistoryDetailState.year, _staffHistoryDetailState.month, actualDays, totalMin, totalNightMin); } catch (e) { console.error('renderPaySlipConfirm error:', e); }
+      try { _renderAnnualPayTotal(_staffHistoryDetailState.name, _staffHistoryDetailState.year, _staffHistoryDetailState.month); } catch (e) { console.error('_renderAnnualPayTotal error:', e); }
     }
   }
+}
+
+// ★ (2026-12-09): 年間合計（支払いベース）の集計と表示
+//   支払日は翌月5日: 「Y年 1/5〜12/5 支払い分」= 給与月 (Y-1)年12月分 〜 Y年11月分。
+//   表示中の給与月が12月なら支払いは翌年1/5なので Y = year+1、それ以外は Y = year。
+//   給料明細履歴（getPaySlip）を対象12ヶ月分並列取得し、支給合計を合算する。未確定の月は含まない。
+let _annualPayCache = {};
+async function _renderAnnualPayTotal(staffName, year, month) {
+  const box = document.getElementById('annualPayTotalBox');
+  if (!box || !staffName) return;
+  const payYear = (month === 12) ? year + 1 : year;
+  const cacheKey = staffName + '|' + payYear;
+  let pending = _annualPayCache[cacheKey];
+  if (!pending) {
+    const months = [];
+    let cy = payYear - 1, cm = 12;
+    for (let i = 0; i < 12; i++) {
+      months.push({ y: cy, m: cm });
+      cm++; if (cm > 12) { cm = 1; cy++; }
+    }
+    const jobs = months.map(function(mm) {
+      const ym = mm.y + '年' + String(mm.m).padStart(2, '0') + '月';
+      const url = WEBHOOK_URL + '?action=getPaySlip'
+        + '&secret=' + encodeURIComponent(WEBHOOK_SECRET)
+        + '&employeeName=' + encodeURIComponent(staffName)
+        + '&yearMonth=' + encodeURIComponent(ym);
+      return fetch(url).then(function(r) { return r.json(); }).catch(function() { return null; });
+    });
+    pending = Promise.all(jobs).then(function(list) {
+      let gross = 0, net = 0, count = 0;
+      list.forEach(function(d) {
+        if (d && d.ok && d.item) { gross += d.item.totalGross || 0; net += d.item.netPay || 0; count++; }
+      });
+      return { gross: gross, net: net, count: count };
+    });
+    _annualPayCache[cacheKey] = pending;
+  }
+  const sum = await pending;
+  const box2 = document.getElementById('annualPayTotalBox');
+  if (!box2) return; // 表示中に画面が切り替わっていたら何もしない
+  const LIMIT = 1300000;
+  const yen = function(n) { return '¥' + (parseInt(n, 10) || 0).toLocaleString(); };
+  const remain = LIMIT - sum.gross;
+  const limitHtml = remain >= 0
+    ? '<span>扶養上限130万円まで あと <strong>' + yen(remain) + '</strong></span>'
+    : '<span style="color:#c62828;font-weight:700;">扶養上限130万円を ' + yen(-remain) + ' 超過</span>';
+  box2.innerHTML = '<div style="display:flex;justify-content:space-between;font-weight:700;"><span>💴 年間合計（' + payYear + '年 1/5〜12/5 支払い分）</span><span>' + yen(sum.gross) + '</span></div>'
+    + '<div style="display:flex;justify-content:space-between;font-size:11px;margin-top:2px;"><span>' + (payYear - 1) + '年12月分〜' + payYear + '年11月分・確定済み' + sum.count + 'ヶ月分（手取り合計 ' + yen(sum.net) + '）</span>' + limitHtml + '</div>';
 }
 
 // ★ Claude (2026-07-08): 給料確定セクションの描画
