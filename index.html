@@ -7403,6 +7403,22 @@ function getSeatMaster() {
     });
   });
 }
+// ★ Muse (2026-12-10): 指定店舗の席マスタに席情報タブの編集値（override）を適用して返す。
+//   getSeatCapacity が元の固定表ではなく編集後の人数で判定するための共通処理。
+function _seatMasterWithOverrides(store) {
+  const base = store === 'revolverd' ? REVO_SEAT_MASTER : SEAT_MASTER;
+  const all = _loadSeatMasterOverrides();
+  const overrides = (all[store] || {});
+  return base.map(function(s) {
+    const ov = overrides[s.id];
+    if (!ov) return s;
+    return Object.assign({}, s, {
+      min: (ov.min != null) ? ov.min : s.min,
+      max: (ov.max != null) ? ov.max : s.max
+    });
+  });
+}
+
 // ★ Claude (2026-06-22): 結合パターンの人数上書き（管理者が席情報タブで編集）
 //   保存: localStorage 'combinations_overrides_v1'
 //   構造: { torihashi: { 'P-09': {min:6, max:11}, ... }, revolverd: {...} }
@@ -9903,7 +9919,7 @@ function getSeatCapacity(rawSeat) {
     YAHOO_SEAT_MAP[s].tables.forEach(function(t) {
       if (/^1[1-8]$/.test(t)) total += 1;
       else {
-        const m = SEAT_MASTER.find(function(x) { return x.id === t; });
+        const m = _seatMasterWithOverrides('torihashi').find(function(x) { return x.id === t; });
         total += m ? m.max : 1;
       }
     });
@@ -9937,9 +9953,10 @@ function getSeatCapacity(rawSeat) {
     if (/^1[1-8]$/.test(t)) { total += 1; return; }
     // リボのカウンター/ハイカウンター（R11〜R18 は各1名）
     if (/^R1[1-8]$/.test(t)) { total += 1; return; }
-    // 鳥はしマスタ
-    let m = SEAT_MASTER.find(function(x) { return x.id === t; });
-    if (!m) m = REVO_SEAT_MASTER.find(function(x) { return x.id === t; });
+    // 席マスタ（席情報タブの編集値を反映したものを使う。2026-12-10 修正:
+    //   以前は固定表を見ていたため、席情報で人数を増やしても移動判定に効かなかった）
+    let m = _seatMasterWithOverrides('torihashi').find(function(x) { return x.id === t; });
+    if (!m) m = _seatMasterWithOverrides('revolverd').find(function(x) { return x.id === t; });
     if (m) total += m.max;
     else total += 1;
   });
