@@ -8171,6 +8171,87 @@ window.addEventListener('DOMContentLoaded', () => {
   }
 });
 
+// ============================================================
+// 自動更新チェック（★ Muse 2026-12-12）
+// ホーム画面アプリが古い版のまま残る問題への対策。
+// version.json の build が自分の APP_BUILD より新しければ読み込み直す。
+// 入力中（予約入力タブ・モーダル表示中・入力欄フォーカス中）は
+// 強制リロードせず、下部バナーで知らせるだけにする。
+// ※ デプロイ時は APP_BUILD と version.json の build を同じ値に更新すること。
+// ============================================================
+const APP_BUILD = '20261212-2245';
+let _pendingBuild = null;
+
+function _isSafeToAutoReload() {
+  try {
+    if (typeof currentTab !== 'undefined' && currentTab !== 'list' && currentTab !== 'seatmap') return false;
+    const ae = document.activeElement;
+    if (ae && (ae.tagName === 'INPUT' || ae.tagName === 'TEXTAREA' || ae.tagName === 'SELECT')) return false;
+    const modals = document.querySelectorAll('.modal-overlay, .modal');
+    for (let i = 0; i < modals.length; i++) {
+      const st = window.getComputedStyle(modals[i]);
+      if (st.display !== 'none' && st.visibility !== 'hidden') return false;
+    }
+    return true;
+  } catch (e) { return false; }
+}
+
+function _applyAppUpdate(build) {
+  try {
+    const ld = document.getElementById('listDate');
+    if (ld && ld.value) sessionStorage.setItem('_restoreListDate', ld.value);
+    sessionStorage.setItem('_updateAttempted', build);
+  } catch (e) {}
+  location.replace(location.pathname + '?v=' + encodeURIComponent(build));
+}
+
+function _showUpdateBanner(build) {
+  if (document.getElementById('appUpdateBanner')) return;
+  const bar = document.createElement('div');
+  bar.id = 'appUpdateBanner';
+  bar.textContent = '🔄 新しい版があります。タップで更新';
+  bar.style.cssText = 'position:fixed;left:12px;right:12px;bottom:76px;z-index:9999;'
+    + 'background:#1976d2;color:#fff;text-align:center;padding:12px;border-radius:10px;'
+    + 'font-size:14px;font-weight:700;box-shadow:0 4px 16px rgba(0,0,0,.25);cursor:pointer;';
+  bar.onclick = function() { _applyAppUpdate(build); };
+  document.body.appendChild(bar);
+}
+
+function _checkAppUpdate() {
+  fetch('version.json?t=' + Date.now(), { cache: 'no-store' })
+    .then(function(r) { return r.ok ? r.json() : null; })
+    .then(function(v) {
+      if (!v || !v.build || v.build <= APP_BUILD) return;
+      let attempted = null;
+      try { attempted = sessionStorage.getItem('_updateAttempted'); } catch (e) {}
+      if (attempted === v.build) return; // 同じ版で再読込済み（ループ防止）
+      _pendingBuild = v.build;
+      if (_isSafeToAutoReload()) _applyAppUpdate(v.build);
+      else _showUpdateBanner(v.build);
+    })
+    .catch(function() {});
+}
+
+window.addEventListener('DOMContentLoaded', function() {
+  // 自動更新リロード直後: 表示日を復元
+  try {
+    const rd = sessionStorage.getItem('_restoreListDate');
+    if (rd) {
+      sessionStorage.removeItem('_restoreListDate');
+      const ld = document.getElementById('listDate');
+      if (ld && ld.value !== rd) {
+        ld.value = rd;
+        if (typeof onListDateChange === 'function') onListDateChange();
+      }
+    }
+  } catch (e) {}
+  setTimeout(_checkAppUpdate, 2000);
+});
+document.addEventListener('visibilitychange', function() {
+  if (document.visibilityState === 'visible') _checkAppUpdate();
+});
+setInterval(_checkAppUpdate, 30 * 60 * 1000);
+
 // 時刻スロット定義
 // 15分刻み（17:00〜22:00、21スロット）
 const TIME_SLOTS = (function() {
