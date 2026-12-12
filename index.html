@@ -6897,8 +6897,10 @@ function mergeFromCalendar(items, syncedStores) {
         }
       }
       if (changed) updated++;
-    } else if (!titleCancelled) {
+    } else {
       // 新規取り込み（Yahoo!/AutoReserve由来などPWA未登録のもの）
+      // ★ Muse (2026-12-12): [キャンセル] イベントも取り込む。
+      //   従来は既存レコードが無い端末ではキャンセルが表示されなかった。
       // プレフィックスで取込元を判定
       let source = 'pwa';
       if (cleanTitle.indexOf('⚫') === 0)      source = 'yahoo';
@@ -6935,9 +6937,9 @@ function mergeFromCalendar(items, syncedStores) {
         people: isTakeout ? 0 : (peopleFromTitle || 2),
         name: name, phone: parsedPhone,
         kidInfant: 0, kidElementary: 0,
-        course: inferredCourse, seat: '未設定',
+        course: inferredCourse, seat: seatFromTitle || '未設定',
         notes: parsedNotes,
-        status: 'confirmed',
+        status: titleCancelled ? 'cancelled' : 'confirmed',
         source: source,
         store: ev.store || 'torihashi',
         type: isTakeout ? 'takeout' : undefined,
@@ -6952,6 +6954,12 @@ function mergeFromCalendar(items, syncedStores) {
         newRes.summary = tk.summary || (ev.description || '').split('\n').slice(0, 2).join(' / ');
         newRes.phone   = tk.phone || newRes.phone;
         if (tk.notes) newRes.notes = tk.notes;
+      }
+      if (titleCancelled) {
+        const stamp = parseCancellationStamp(ev.description || '');
+        newRes.cancelledAt = stamp.at || Date.now();
+        newRes.cancelledBy = stamp.by || 'gcal';
+        if (stamp.user) newRes.cancelledByUser = stamp.user;
       }
       reservations.push(newRes);
       added++;
@@ -8179,7 +8187,7 @@ window.addEventListener('DOMContentLoaded', () => {
 // 強制リロードせず、下部バナーで知らせるだけにする。
 // ※ デプロイ時は APP_BUILD と version.json の build を同じ値に更新すること。
 // ============================================================
-const APP_BUILD = '20261212-2245';
+const APP_BUILD = '20261212-2255';
 let _pendingBuild = null;
 
 function _isSafeToAutoReload() {
