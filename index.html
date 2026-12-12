@@ -12176,18 +12176,70 @@ function quickNewTakeoutFromList() {
   quickNewTakeoutForDate(targetDate);
 }
 
+// ★ Muse (2026-12-12): 予約一覧を左右スワイプで前日/翌日へ移動
+//   左スワイプ=翌日、右スワイプ=前日。縦スクロールと誤判定しないよう
+//   横移動60px以上かつ縦移動の1.5倍超の時だけ発動し、直後のタップも無効化する。
+function _bindListSwipe(list) {
+  if (!list || list._swipeBound) return;
+  list._swipeBound = true;
+  let sx = 0, sy = 0, tracking = false;
+  list.addEventListener('touchstart', function(e) {
+    if (e.touches.length !== 1) { tracking = false; return; }
+    sx = e.touches[0].clientX;
+    sy = e.touches[0].clientY;
+    tracking = true;
+  }, { passive: true });
+  list.addEventListener('touchend', function(e) {
+    if (!tracking) return;
+    tracking = false;
+    const t = e.changedTouches[0];
+    const dx = t.clientX - sx;
+    const dy = t.clientY - sy;
+    if (Math.abs(dx) < 60 || Math.abs(dx) < Math.abs(dy) * 1.5) return;
+    list._swipeSuppressClickUntil = Date.now() + 400;
+    const inp = document.getElementById('listDate');
+    if (!inp || !inp.value) return;
+    const parts = inp.value.split('-').map(Number);
+    const d = new Date(parts[0], parts[1] - 1, parts[2]);
+    d.setDate(d.getDate() + (dx < 0 ? 1 : -1));
+    inp.value = d.getFullYear() + '-'
+      + String(d.getMonth() + 1).padStart(2, '0') + '-'
+      + String(d.getDate()).padStart(2, '0');
+    onListDateChange();
+  }, { passive: true });
+  list.addEventListener('click', function(e) {
+    if (list._swipeSuppressClickUntil && Date.now() < list._swipeSuppressClickUntil) {
+      e.stopPropagation();
+      e.preventDefault();
+    }
+  }, true);
+}
+
 function renderReservationList() {
   const date = document.getElementById('listDate').value;
   const list = document.getElementById('reservationList');
+  _bindListSwipe(list);
   // 現在の店舗のみフィルタ
   const dayRes = reservations
     .filter(r => r.date === date && (r.store || 'torihashi') === currentStore)
-    .sort((a, b) => a.time.localeCompare(b.time));
+    // ★ Muse (2026-12-12): キャンセル分は時刻順のまま一番下の欄にまとめる
+    .sort((a, b) => {
+      const ca = a.status === 'cancelled' ? 1 : 0;
+      const cb = b.status === 'cancelled' ? 1 : 0;
+      if (ca !== cb) return ca - cb;
+      return a.time.localeCompare(b.time);
+    });
+  const _cancelledCount = dayRes.filter(r => r.status === 'cancelled').length;
+  const _firstCancelledIdx = dayRes.findIndex(r => r.status === 'cancelled');
 
   if (dayRes.length === 0) {
     list.innerHTML = '<div class="empty-state">この日の' + getStoreLabel() + 'の予約はありません</div>';
   } else {
-    list.innerHTML = dayRes.map(function(r) {
+    list.innerHTML = dayRes.map(function(r, _idx) {
+      // ★ Muse (2026-12-12): キャンセル欄の見出し（最初のキャンセル行の直前）
+      const _cancelHeader = (_idx === _firstCancelledIdx)
+        ? '<div style="margin:14px 0 6px;padding:6px 10px;background:#f5f5f5;border-radius:6px;font-size:12px;font-weight:700;color:var(--muted);">キャンセル（' + _cancelledCount + '件）</div>'
+        : '';
       const course = resolveCourse(r.course, r);
       const sourceMark = r.source === 'yahoo'       ? '⚫'
                        : r.source === 'autoreserve' ? '◾️'
@@ -12267,7 +12319,7 @@ function renderReservationList() {
           +   '</div>'
           + '</div>';
 
-        return ''
+        return _cancelHeader
           + '<div class="reservation-item cancelled-compact" data-rid="' + r.id + '">'
           +   '<div class="ri-summary cancelled-summary" onclick="toggleResExpand(this)">'
           +     '<span class="cancel-tag">取消</span>'
