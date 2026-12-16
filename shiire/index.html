@@ -3,6 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta http-equiv="Cache-Control" content="no-cache">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-title" content="仕入れ・経費管理">
 <title>仕入れ・経費管理を開く</title>
@@ -72,19 +73,21 @@
     document.getElementById('b-open2').addEventListener('click', function () { openApp(t); });
     setTimeout(function () { openApp(t); }, 400);
   }
-  // ホーム画面のアイコンから開かれたか（iPhoneのホーム画面アプリはSafariと保存場所が別なので、
-  // 合言葉はlocalStorageではなくアイコンのURL自体に入れて運ぶ）
-  var standalone = (window.navigator.standalone === true) ||
-    (window.matchMedia && window.matchMedia('(display-mode: standalone)').matches);
-
-  var q = new URLSearchParams(location.search).get('t') || '';
+  // iPhoneのホーム画面アプリはSafariと保存場所が別なので、合言葉はlocalStorageではなく
+  // アイコンのURL自体に入れて運ぶ。設定中（アプリの案内リンクから開いた）と
+  // アイコンから開いた場合の区別は、URLの icon=1 の有無で行う
+  // （standalone判定は、案内リンクをホーム画面アプリ内から開いたときに誤判定するため使わない）。
+  var params = new URLSearchParams(location.search);
+  var q = params.get('t') || '';
+  var fromIcon = params.get('icon') === '1';
   var saved = '';
   try { saved = localStorage.getItem(KEY) || ''; } catch (e) { /* 保存できない環境では毎回リンクから */ }
 
   if (q && valid(q)) {
     try { localStorage.setItem(KEY, q); } catch (e) { /* ignore */ }
-    if (standalone) { autoOpen(q); return; }
-    // Safariで開いた＝設定中。URLから合言葉を消さずに、このページを追加してもらう。
+    if (fromIcon) { autoOpen(q); return; }
+    // 設定中：ホーム画面に追加されるURLに icon=1 を付けておく（合言葉は消さない）。
+    try { history.replaceState(null, '', location.pathname + '?t=' + encodeURIComponent(q) + '&icon=1'); } catch (e) { /* ignore */ }
     show('v-setup');
     document.getElementById('b-open1').addEventListener('click', function () { openApp(q); });
     return;
