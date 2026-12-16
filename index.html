@@ -8187,7 +8187,7 @@ window.addEventListener('DOMContentLoaded', () => {
 // 強制リロードせず、下部バナーで知らせるだけにする。
 // ※ デプロイ時は APP_BUILD と version.json の build を同じ値に更新すること。
 // ============================================================
-const APP_BUILD = '20261214-1825';
+const APP_BUILD = '20261216-1654';
 let _pendingBuild = null;
 
 function _isSafeToAutoReload() {
@@ -12800,7 +12800,9 @@ function renderTakeoutRail(date) {
     })
     .sort(function(a, b) { return (a.time || '').localeCompare(b.time || ''); });
 
-  const maxSlots = Math.max(10, takeouts.length);
+  // 2026-12-24限定（クリスマス）: お土産欄を通常10から20増やして30欄にする（2026-12-16 佐藤さん指示）
+  const baseSlots = (date === '2026-12-24') ? 30 : 10;
+  const maxSlots = Math.max(baseSlots, takeouts.length);
   for (let i = 0; i < maxSlots; i++) {
     const slot = document.createElement('div');
     slot.className = 'to-slot';
