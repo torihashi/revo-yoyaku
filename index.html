@@ -1962,11 +1962,11 @@ select.time-select option:disabled { color: #aaa; }
 
   <!-- ★ 2026-12-20 佐藤さん指示: 「料理あり」選択時は特記事項の下にお土産メニューを出して料理を選べるようにする -->
   <div class="field hidden" id="mealMenuField">
-    <label>🍱 料理メニュー（お土産メニューから選択）</label>
+    <label>🍱 料理メニュー（店内メニュー・消費税10%）</label>
     <div class="cat-tabs" id="mealCategoryTabs"></div>
     <div id="mealProductGrid"></div>
     <div class="takeout-total" id="mealTotal">合計: 0点 / 0円</div>
-    <div class="hint">選んだ料理は特記事項に【料理】として入ります</div>
+    <div class="hint">選んだ料理は特記事項に【料理】として入り、代替レジの伝票にも取り込まれます</div>
   </div>
 
   <div class="field" style="background:#f9f3eb;padding:10px 12px;border-radius:8px;border:1px solid var(--border);">
@@ -8196,7 +8196,7 @@ window.addEventListener('DOMContentLoaded', () => {
 // 強制リロードせず、下部バナーで知らせるだけにする。
 // ※ デプロイ時は APP_BUILD と version.json の build を同じ値に更新すること。
 // ============================================================
-const APP_BUILD = '20261220-1221';
+const APP_BUILD = '20261220-1233';
 let _pendingBuild = null;
 
 function _isSafeToAutoReload() {
@@ -9378,7 +9378,7 @@ function renderCourseGrid() {
         state.selectedCourse = c.id;
         // ★ 2026-12-20: 料理ありは特記事項の下の料理メニューを開く（店舗に合わせて初期タブ）
         if (c.id === 'SM' || c.id === 'RSM') {
-          mealCategory = (currentStore === 'revolverd') ? 'リボルバード' : '鳥料理';
+          mealCategory = '';
         }
         renderCourseGrid();
         // 4) コース選択 → 「予約内容を確認」ボタンへ自動スクロール（ボタンを中央〜下部に）
@@ -9416,7 +9416,50 @@ function renderCourseGrid() {
 // 選んだ料理は確認時に特記事項へ【料理】…として入る。
 // ============================================================
 let mealEntries = [];
-let mealCategory = '鳥料理';
+let mealCategory = '';
+// ★ 2026-12-20: 料理ありは店内メニュー（消費税10%）。v5商品マスタから
+// GAS getStoreMenu で取得する（お土産メニューではない。代替レジ取込と商品名を一致させる）。
+let storeMenuProducts = [];
+let storeMenuStore = '';
+let storeMenuLoading = false;
+
+async function loadStoreMenu() {
+  const store = currentStore || 'torihashi';
+  if (storeMenuLoading) return;
+  if (storeMenuStore === store && storeMenuProducts.length) return;
+  storeMenuLoading = true;
+  try {
+    const url = WEBHOOK_URL + '?action=getStoreMenu'
+      + '&secret=' + encodeURIComponent(WEBHOOK_SECRET)
+      + '&store=' + encodeURIComponent(store);
+    const r = await fetch(url);
+    const data = await r.json();
+    if (data && data.ok && Array.isArray(data.products) && data.products.length) {
+      storeMenuProducts = data.products;
+      storeMenuStore = store;
+      try {
+        localStorage.setItem('store_menu_cache_' + store, JSON.stringify(data.products));
+      } catch (e) {}
+    } else {
+      throw new Error('empty');
+    }
+  } catch (err) {
+    // 通信失敗時は前回取得分（キャッシュ）を使う。無ければ空のまま（お土産で代用しない）
+    try {
+      const raw = localStorage.getItem('store_menu_cache_' + store);
+      if (raw) {
+        const arr = JSON.parse(raw);
+        if (Array.isArray(arr) && arr.length) {
+          storeMenuProducts = arr;
+          storeMenuStore = store;
+        }
+      }
+    } catch (e) {}
+  } finally {
+    storeMenuLoading = false;
+    renderMealMenu();
+  }
+}
 
 function isMealCourseSelected() {
   return state.selectedCourse === 'SM' || state.selectedCourse === 'RSM';
@@ -9429,7 +9472,7 @@ function findMealEntry(pid, option) {
 function adjustMealEntry(pid, option, delta) {
   let e = findMealEntry(pid, option);
   if (!e && delta > 0) {
-    const p = TAKEOUT_PRODUCTS.find(function(x) { return x.id === pid; });
+    const p = storeMenuProducts.find(function(x) { return x.id === pid; });
     if (!p) return;
     e = { id: 'm' + Date.now() + Math.random(), pid: pid, name: p.name,
           option: option || '', price: p.price, qty: 0, memo: '', isCustom: false };
@@ -9448,7 +9491,7 @@ function setMealEntryQty(pid, option, qty) {
     return;
   }
   if (!e) {
-    const p = TAKEOUT_PRODUCTS.find(function(x) { return x.id === pid; });
+    const p = storeMenuProducts.find(function(x) { return x.id === pid; });
     if (!p) return;
     mealEntries.push({ id: 'm' + Date.now() + Math.random(), pid: pid, name: p.name,
       option: option || '', price: p.price, qty: qty, memo: '', isCustom: false });
@@ -9472,7 +9515,7 @@ function buildMealNotesText() {
     return s;
   });
   const t = mealEntriesTotal();
-  return '【料理】' + parts.join('、') + '（合計' + t.count + '点 ' + t.total.toLocaleString() + '円）';
+  return '【料理】' + parts.join('；') + '（合計' + t.count + '点 ' + t.total.toLocaleString() + '円）';
 }
 function renderMealMenu() {
   const field = document.getElementById('mealMenuField');
@@ -9482,15 +9525,24 @@ function renderMealMenu() {
   const tabsEl = document.getElementById('mealCategoryTabs');
   const grid = document.getElementById('mealProductGrid');
   if (!tabsEl || !grid) return;
-  let products = [];
-  let categories = ['鳥料理', 'その他', 'リボルバード'];
-  try { products = TAKEOUT_PRODUCTS || []; } catch (e) { products = []; }
-  try { categories = TAKEOUT_CATEGORIES || categories; } catch (e) {}
+  // 店内メニューが未取得（または店舗が変わった）なら取得してから描き直す
+  if (storeMenuStore !== (currentStore || 'torihashi') || !storeMenuProducts.length) {
+    grid.innerHTML = '<div class="hint">店内メニューを読み込み中…</div>';
+    document.getElementById('mealTotal').textContent = '合計: 0点 / 0円';
+    loadStoreMenu();
+    return;
+  }
+  const products = storeMenuProducts;
+  const categories = [];
+  products.forEach(function(p) {
+    if (categories.indexOf(p.category) < 0) categories.push(p.category);
+  });
+  if (!mealCategory || categories.indexOf(mealCategory) < 0) mealCategory = categories[0] || '';
   tabsEl.innerHTML = '';
   categories.forEach(function(cat) {
     const cnt = mealEntries.filter(function(e) {
       const p = products.find(function(x) { return x.id === e.pid; });
-      return p && p.cat === cat && e.qty > 0;
+      return p && p.category === cat && e.qty > 0;
     }).length;
     const btn = document.createElement('button');
     btn.type = 'button';
@@ -9504,7 +9556,7 @@ function renderMealMenu() {
   });
   grid.innerHTML = '';
   products
-    .filter(function(p) { return p.cat === mealCategory; })
+    .filter(function(p) { return p.category === mealCategory; })
     .forEach(function(p) {
       if (p.customPrice || p.customMemo) {
         renderMealCustomRow(grid, p);
@@ -11300,7 +11352,6 @@ async function loadTakeoutProducts(opts) {
         } catch (e) { /* quota 超過は無視 */ }
         // UI に反映（お土産メニューが開いていれば再描画）
         try { if (typeof renderProductGrid === 'function') renderProductGrid(); } catch (e) {}
-        try { if (typeof renderMealMenu === 'function') renderMealMenu(); } catch (e) {}
         console.log('[商品マスタ] GASから取得: ' + normalized.length + '件');
         return;
       }
@@ -11325,7 +11376,6 @@ function _loadProductsFromCache() {
         TAKEOUT_PRODUCTS = arr;
         console.log('[商品マスタ] localStorageキャッシュから復元: ' + arr.length + '件');
         try { if (typeof renderProductGrid === 'function') renderProductGrid(); } catch (e) {}
-        try { if (typeof renderMealMenu === 'function') renderMealMenu(); } catch (e) {}
         return;
       }
     }
