@@ -8196,7 +8196,7 @@ window.addEventListener('DOMContentLoaded', () => {
 // 強制リロードせず、下部バナーで知らせるだけにする。
 // ※ デプロイ時は APP_BUILD と version.json の build を同じ値に更新すること。
 // ============================================================
-const APP_BUILD = '20261220-1233';
+const APP_BUILD = '20261221-1712';
 let _pendingBuild = null;
 
 function _isSafeToAutoReload() {
@@ -8440,19 +8440,32 @@ function checkAvailability() {
   const dayTotal = dayRes.reduce((s, r) => s + r.people, 0);
   const newTotal = dayTotal + people;
 
+  // ★ 2026-12-21 佐藤さん指示: 満席表示でも管理者は予約を入れられるようにする。
+  // 1日合計の判定は時間帯を見ないため、入れ替え予約が多い日は早い時間帯まで
+  // 止まってしまう。管理者は警告を出した上で時刻選択へ進める（一般スタッフは従来どおり停止）。
+  let _fullWarningHtml = '';
   if (newTotal > cap.maxTotal) {
-    result.innerHTML = '<div class="result ng" style="text-align:center;">'
+    const isAdminFull = !!(currentUser && currentUser.isAdmin);
+    if (!isAdminFull) {
+      result.innerHTML = '<div class="result ng" style="text-align:center;">'
+        + '<span class="result-date-big">' + _dateBigHtml + '</span>'
+        + '<div style="font-size:15px;font-weight:700;margin-top:4px;">満席</div>'
+        + '</div>';
+      return;
+    }
+    _fullWarningHtml = '<div class="result ng" style="text-align:center;margin-bottom:10px;">'
       + '<span class="result-date-big">' + _dateBigHtml + '</span>'
-      + '<div style="font-size:15px;font-weight:700;margin-top:4px;">満席</div>'
+      + '<div style="font-size:15px;font-weight:700;margin-top:4px;">満席（1日合計 ' + dayTotal + '名）</div>'
+      + '<div style="font-size:12px;margin-top:2px;">👑 管理者のため、このまま予約を入れられます</div>'
       + '</div>';
-    return;
   }
 
   // 3. 営業日 → 緑背景・日付のみ（その他の情報は省略）
-  result.innerHTML =
-    '<div class="result ok" style="text-align:center;">'
-    + '<span class="result-date-big">' + _dateBigHtml + '</span>'
-    + '</div>'
+  result.innerHTML = _fullWarningHtml
+    + (_fullWarningHtml ? '' :
+      '<div class="result ok" style="text-align:center;">'
+      + '<span class="result-date-big">' + _dateBigHtml + '</span>'
+      + '</div>')
     + '<div style="margin-top:14px;font-size:13px;font-weight:600;color:var(--text);">'
     + '時刻を選択（15分刻み）'
     + '</div>'
