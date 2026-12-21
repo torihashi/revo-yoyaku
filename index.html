@@ -6428,7 +6428,7 @@ function decodeNotesFromGCal(s) {
 //     "--- PWA キャンセル: 2026/08/07 15:30（山田太郎） ---"       (pwa-webhook.gs 由来)
 //   戻り値: { at: number(ms) | null, by: 'yahoo'|'autoreserve'|'gnavi'|'pwa'|'gcal'|null, user: string | null }
 function parseCancellationStamp(desc) {
-  const out = { at: null, by: null, user: null };
+  const out = { at: null, by: null, user: null, reason: null };
   if (!desc) return out;
   const lines = String(desc).split('\n');
   for (let i = lines.length - 1; i >= 0; i--) {
@@ -6449,6 +6449,9 @@ function parseCancellationStamp(desc) {
       const dt = new Date(y, mo, d, h, mi, 0);
       if (!isNaN(dt.getTime())) out.at = dt.getTime();
       if (m[7]) out.user = m[7];
+      // ★ 2026-12-21: キャンセル理由（「理由: ... ---」）も拾う
+      const rm = line.match(/理由[:：]\s*(.+?)\s*---\s*$/);
+      if (rm) out.reason = rm[1];
       return out;
     }
   }
@@ -6791,6 +6794,7 @@ function mergeFromCalendar(items, syncedStores) {
         if (!existing.cancelledAt) existing.cancelledAt = stamp.at || Date.now();
         if (!existing.cancelledBy) existing.cancelledBy = stamp.by || 'gcal';
         if (!existing.cancelledByUser && stamp.user) existing.cancelledByUser = stamp.user;
+        if (!existing.cancelReason && stamp.reason) existing.cancelReason = stamp.reason;
       }
       // 既にキャンセル済みでも、GCal 側にスタンプがあり local が空なら補完
       if (existing.status === 'cancelled' && !existing.cancelledBy) {
@@ -6799,6 +6803,7 @@ function mergeFromCalendar(items, syncedStores) {
           existing.cancelledAt = existing.cancelledAt || stamp2.at || Date.now();
           existing.cancelledBy = stamp2.by || 'gcal';
           if (stamp2.user) existing.cancelledByUser = stamp2.user;
+        if (stamp2.reason && !existing.cancelReason) existing.cancelReason = stamp2.reason;
           changed = true;
         }
       }
@@ -6808,6 +6813,7 @@ function mergeFromCalendar(items, syncedStores) {
         // 復元時はキャンセル情報をクリア
         delete existing.cancelledAt;
         delete existing.cancelledBy;
+        delete existing.cancelReason;
       }
       if (peopleFromTitle && existing.people !== peopleFromTitle && existing.type !== 'takeout') {
         // ★ Claude (2026-06-22): GCal側で人数が変わった時も履歴に追加
@@ -6969,6 +6975,7 @@ function mergeFromCalendar(items, syncedStores) {
         newRes.cancelledAt = stamp.at || Date.now();
         newRes.cancelledBy = stamp.by || 'gcal';
         if (stamp.user) newRes.cancelledByUser = stamp.user;
+        if (stamp.reason) newRes.cancelReason = stamp.reason;
       }
       reservations.push(newRes);
       added++;
@@ -8196,7 +8203,7 @@ window.addEventListener('DOMContentLoaded', () => {
 // 強制リロードせず、下部バナーで知らせるだけにする。
 // ※ デプロイ時は APP_BUILD と version.json の build を同じ値に更新すること。
 // ============================================================
-const APP_BUILD = '20261221-1712';
+const APP_BUILD = '20261221-1800';
 let _pendingBuild = null;
 
 function _isSafeToAutoReload() {
@@ -10574,36 +10581,60 @@ function cancelReservation(resId) {
   const label = r.type === 'takeout'
     ? r.name + '様（お土産・' + r.date + ' ' + r.time + '）'
     : r.name + '様（' + r.date + ' ' + r.time + ' ' + r.people + '名）';
-  if (!confirm(label + 'の予約をキャンセルしますか？')) return;
-  r.status = 'cancelled';
-  // ★ Claude (2026-08-07): キャンセル日時・元を記録
-  r.cancelledAt = Date.now();
-  r.cancelledBy = 'pwa';
-  r.cancelledByUser = (typeof currentUser !== 'undefined' && currentUser && currentUser.name) ? currentUser.name : '';
-  saveReservations();
-  renderReservationList();
-  if (typeof renderSeatMap === 'function') renderSeatMap();
-  logActivity('❌ キャンセル', r.name + '様 ' + r.date + ' ' + r.time, '人数:' + (r.people || 0) + '名');
+  // ★ 2026-12-21 佐藤さん指示: キャンセル理由を書ける欄を設ける（任意入力）
+  const overlay = document.createElement('div');
+  overlay.className = 'modal-overlay';
+  overlay.innerHTML =
+    '<div class="modal" style="max-width:440px">'
+    + '<h3>❌ 予約キャンセル</h3>'
+    + '<div style="margin:8px 0;font-size:14px;">' + escHtml(label) + 'の予約をキャンセルしますか？</div>'
+    + '<label style="display:block;font-size:13px;font-weight:600;margin-top:10px;">キャンセル理由（任意）</label>'
+    + '<textarea id="cancelReasonInput" rows="3" placeholder="例：体調不良のため／人数が集まらなかった／日程変更" '
+    + 'style="width:100%;box-sizing:border-box;margin-top:6px;padding:10px;border:1px solid #ccc;border-radius:8px;font-size:15px;font-family:inherit;"></textarea>'
+    + '<button type="button" class="primary" id="cancelConfirmBtn" style="background:#c62828;">キャンセルする</button>'
+    + '<button type="button" class="secondary" id="cancelBackBtn">戻る</button>'
+    + '</div>';
+  document.body.appendChild(overlay);
+  document.getElementById('cancelBackBtn').addEventListener('click', function() {
+    overlay.remove();
+  });
+  document.getElementById('cancelConfirmBtn').addEventListener('click', function() {
+    const reason = document.getElementById('cancelReasonInput').value.trim();
+    overlay.remove();
+    r.status = 'cancelled';
+    // ★ Claude (2026-08-07): キャンセル日時・元を記録
+    r.cancelledAt = Date.now();
+    r.cancelledBy = 'pwa';
+    r.cancelledByUser = (typeof currentUser !== 'undefined' && currentUser && currentUser.name) ? currentUser.name : '';
+    r.cancelReason = reason;
+    saveReservations();
+    renderReservationList();
+    if (typeof renderSeatMap === 'function') renderSeatMap();
+    logActivity('❌ キャンセル', r.name + '様 ' + r.date + ' ' + r.time,
+      '人数:' + (r.people || 0) + '名' + (reason ? ' 理由:' + reason : ''));
 
-  // Webhook 経由でカレンダーも更新（GCalイベントタイトルに [キャンセル] 付与）
-  if (isWebhookConfigured() && r.gcalEventId) {
-    updateSyncStatus('キャンセル同期中...', '#ef6c00');
-    callWebhook({
-      action: 'cancel',
-      store: r.store || 'torihashi',
-      eventId: r.gcalEventId,
-      // ★ Claude (2026-08-07): キャンセル元・実行者を GCal description に記録
-      cancelledBy: 'PWA',
-      cancelledByUser: r.cancelledByUser || ''
-    }).then(function(resp) {
-      if (resp.ok) {
-        updateSyncStatus('✓ キャンセル同期OK', '#2e7d32');
-      } else {
-        updateSyncStatus('⚠ キャンセル同期失敗', '#c62828');
-      }
-      setTimeout(function() { updateSyncStatus(''); }, 3000);
-    });
-  }
+    // Webhook 経由でカレンダーも更新（GCalイベントタイトルに [キャンセル] 付与）
+    if (isWebhookConfigured() && r.gcalEventId) {
+      updateSyncStatus('キャンセル同期中...', '#ef6c00');
+      callWebhook({
+        action: 'cancel',
+        store: r.store || 'torihashi',
+        eventId: r.gcalEventId,
+        // ★ Claude (2026-08-07): キャンセル元・実行者を GCal description に記録
+        cancelledBy: 'PWA',
+        cancelledByUser: r.cancelledByUser || '',
+        // ★ 2026-12-21: キャンセル理由もカレンダーへ残す
+        cancelReason: reason
+      }).then(function(resp) {
+        if (resp.ok) {
+          updateSyncStatus('✓ キャンセル同期OK', '#2e7d32');
+        } else {
+          updateSyncStatus('⚠ キャンセル同期失敗', '#c62828');
+        }
+        setTimeout(function() { updateSyncStatus(''); }, 3000);
+      });
+    }
+  });
 }
 
 // ============================================================
@@ -10622,6 +10653,7 @@ function restoreReservation(resId) {
   if (!confirm(label + 'を復元しますか？\n（キャンセル前の確定状態に戻します）')) return;
 
   r.status = 'confirmed';
+  delete r.cancelReason;
   saveReservations();
   renderReservationList();
   logActivity('🔄 復元', r.name + '様 ' + r.date + ' ' + r.time, '');
@@ -12685,6 +12717,7 @@ function renderReservationList() {
           +     '❌ キャンセル: ' + byLabel
           +     (stampText ? ' ／ ' + stampText : '')
           +     (r.cancelledByUser ? ' ／ ' + escHtml(r.cancelledByUser) : '')
+          +     (r.cancelReason ? '<br>理由: ' + escHtml(r.cancelReason) : '')
           +   '</div>'
           +   '<div class="actions" style="margin-top:8px;">'
           +     '<button onclick="restoreReservation(\'' + r.id + '\')">🔄 復元</button>'
@@ -13141,16 +13174,9 @@ function showTakeoutDetail(r) {
     overlay.remove();
   });
   document.getElementById('cancelTakeoutDetail').addEventListener('click', function() {
-    if (confirm(r.name + '様のお土産予約をキャンセルしますか？')) {
-      r.status = 'cancelled';
-      // ★ Claude (2026-08-07): キャンセル日時・元を記録
-      r.cancelledAt = Date.now();
-      r.cancelledBy = 'pwa';
-      r.cancelledByUser = (typeof currentUser !== 'undefined' && currentUser && currentUser.name) ? currentUser.name : '';
-      saveReservations();
-      overlay.remove();
-      renderSeatMap();
-    }
+    // ★ 2026-12-21: 理由欄つきの共通キャンセルへ（カレンダー同期も共通化）
+    overlay.remove();
+    cancelReservation(r.id);
   });
 }
 
