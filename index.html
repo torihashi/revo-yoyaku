@@ -8203,7 +8203,7 @@ window.addEventListener('DOMContentLoaded', () => {
 // 強制リロードせず、下部バナーで知らせるだけにする。
 // ※ デプロイ時は APP_BUILD と version.json の build を同じ値に更新すること。
 // ============================================================
-const APP_BUILD = '20261221-1800';
+const APP_BUILD = '20261230-1734';
 let _pendingBuild = null;
 
 function _isSafeToAutoReload() {
@@ -9443,10 +9443,13 @@ let storeMenuProducts = [];
 let storeMenuStore = '';
 let storeMenuLoading = false;
 
-async function loadStoreMenu() {
-  const store = currentStore || 'torihashi';
-  if (storeMenuLoading) return;
-  if (storeMenuStore === store && storeMenuProducts.length) return;
+async function loadStoreMenu(storeOverride, onDone) {
+  const store = storeOverride || currentStore || 'torihashi';
+  if (storeMenuLoading) {
+    if (onDone) setTimeout(function() { loadStoreMenu(storeOverride, onDone); }, 300);
+    return;
+  }
+  if (storeMenuStore === store && storeMenuProducts.length) { if (onDone) onDone(); return; }
   storeMenuLoading = true;
   try {
     const url = WEBHOOK_URL + '?action=getStoreMenu'
@@ -9478,6 +9481,7 @@ async function loadStoreMenu() {
   } finally {
     storeMenuLoading = false;
     renderMealMenu();
+    if (onDone) onDone();
   }
 }
 
@@ -9669,6 +9673,161 @@ function renderMealCustomRow(grid, p) {
       });
       grid.appendChild(row);
     });
+}
+
+
+// ============================================================
+// 編集画面の料理メニュー（2026-12-30 佐藤さん指示）
+// 既存予約の編集でも「料理あり」のとき特記の下に店内メニューを出し、
+// 選んだ料理を【料理】文として特記へ入れ直す。新規予約の mealEntries とは別に持つ。
+// ============================================================
+let editMealEntries = [];
+let editMealCategory = '';
+let editMealStore = '';
+function parseMealNotesText(notes) {
+  const raw = String(notes || '');
+  const m = raw.match(/【料理】([\s\S]*?)（合計\d+点 [\d,]+円）/);
+  if (!m) return { text: raw, entries: [] };
+  const entries = [];
+  m[1].split(/[；;]/).forEach(function(part) {
+    part = part.trim();
+    if (!part) return;
+    const mm = part.match(/^(.*?)×(\d+)(?:\s+[\d,]+円)?$/);
+    if (!mm) return;
+    let name = mm[1].trim();
+    let memo = '';
+    const memoM = name.match(/【([^】]*)】\s*$/);
+    if (memoM) { memo = memoM[1]; name = name.slice(0, memoM.index).trim(); }
+    entries.push({ id: 'em' + Date.now() + Math.random(), pid: '', name: name,
+      option: '', price: 0, qty: parseInt(mm[2], 10) || 0, memo: memo, isCustom: false });
+  });
+  const text = raw.replace(m[0], '').replace(/\s+/g, ' ').trim();
+  return { text: text, entries: entries.filter(function(e) { return e.qty > 0; }) };
+}
+function matchEditMealEntries() {
+  editMealEntries.forEach(function(e) {
+    if (e.pid) return;
+    let prod = storeMenuProducts.find(function(x) { return x.name === e.name; });
+    let option = '';
+    if (!prod) {
+      const om = e.name.match(/^(.*)（([^）]*)）$/);
+      if (om) {
+        prod = storeMenuProducts.find(function(x) { return x.name === om[1].trim(); });
+        if (prod) option = om[2];
+      }
+    }
+    if (prod) { e.pid = prod.id; e.name = prod.name; e.option = option; e.price = prod.price; }
+  });
+}
+function buildEditMealNotesText() {
+  const list = editMealEntries.filter(function(e) { return e.qty > 0; });
+  if (!list.length) return '';
+  let total = 0, count = 0;
+  const parts = list.map(function(e) {
+    total += (e.price || 0) * e.qty; count += e.qty;
+    let t = e.name + (e.option ? '（' + e.option + '）' : '');
+    if (e.memo) t += '【' + e.memo + '】';
+    return t + '×' + e.qty;
+  });
+  return '【料理】' + parts.join('；') + '（合計' + count + '点 ' + total.toLocaleString() + '円）';
+}
+function renderEditMealMenu(overlay) {
+  const field = overlay.querySelector('#editMealMenuField');
+  const courseSel = overlay.querySelector('#editCourse');
+  if (!field || !courseSel) return;
+  const isMeal = courseSel.value === 'SM' || courseSel.value === 'RSM';
+  if (!isMeal) { field.classList.add('hidden'); return; }
+  field.classList.remove('hidden');
+  const tabsEl = overlay.querySelector('#editMealCategoryTabs');
+  const grid = overlay.querySelector('#editMealProductGrid');
+  const totalEl = overlay.querySelector('#editMealTotal');
+  if (!tabsEl || !grid || !totalEl) return;
+  if (storeMenuStore !== editMealStore || !storeMenuProducts.length) {
+    grid.innerHTML = '<div class="hint">店内メニューを読み込み中…</div>';
+    totalEl.textContent = '合計: 0点 / 0円';
+    loadStoreMenu(editMealStore, function() {
+      if (document.body.contains(overlay)) renderEditMealMenu(overlay);
+    });
+    return;
+  }
+  matchEditMealEntries();
+  const products = storeMenuProducts;
+  const categories = [];
+  products.forEach(function(pr) {
+    if (categories.indexOf(pr.category) < 0) categories.push(pr.category);
+  });
+  if (!editMealCategory || categories.indexOf(editMealCategory) < 0) editMealCategory = categories[0] || '';
+  tabsEl.innerHTML = '';
+  categories.forEach(function(cat) {
+    const cnt = editMealEntries.filter(function(e) {
+      const pr = products.find(function(x) { return x.id === e.pid; });
+      return pr && pr.category === cat && e.qty > 0;
+    }).length;
+    const btn = document.createElement('button');
+    btn.type = 'button';
+    btn.className = 'cat-tab' + (cat === editMealCategory ? ' active' : '');
+    btn.innerHTML = cat + (cnt > 0 ? '<span class="badge">' + cnt + '</span>' : '');
+    btn.addEventListener('click', function() {
+      editMealCategory = cat;
+      renderEditMealMenu(overlay);
+    });
+    tabsEl.appendChild(btn);
+  });
+  grid.innerHTML = '';
+  // メニューに無い既存の料理（手書きから取り込んだ分など）は消せるよう先に出す
+  editMealEntries.filter(function(e) { return !e.pid && e.qty > 0; }).forEach(function(e) {
+    const div = document.createElement('div');
+    div.className = 'product-item selected';
+    div.innerHTML = '<div class="pinfo"><div class="pname">' + escHtml(e.name) + '</div>'
+      + '<div class="pprice">メニュー外・' + e.qty + '点</div></div>'
+      + '<button type="button" class="remove-edit-meal" style="padding:6px 12px;border:1.5px solid var(--error);background:var(--card);color:var(--error);border-radius:6px;font-weight:600;cursor:pointer;font-family:inherit;font-size:13px;">削除</button>';
+    div.querySelector('.remove-edit-meal').addEventListener('click', function() {
+      editMealEntries = editMealEntries.filter(function(x) { return x.id !== e.id; });
+      renderEditMealMenu(overlay);
+    });
+    grid.appendChild(div);
+  });
+  products.filter(function(pr) { return pr.category === editMealCategory; }).forEach(function(pr) {
+    const opts = (pr.options && pr.options.length) ? pr.options : [''];
+    opts.forEach(function(opt) {
+      const entry = editMealEntries.find(function(e) {
+        return e.pid === pr.id && (e.option || '') === (opt || '');
+      });
+      const qty = entry ? entry.qty : 0;
+      const div = document.createElement('div');
+      div.className = 'product-item' + (qty > 0 ? ' selected' : '');
+      div.innerHTML = '<div class="pinfo"><div class="pname">'
+        + escHtml(opt ? pr.name + '（' + opt + '）' : pr.name) + '</div>'
+        + '<div class="pprice">' + pr.price.toLocaleString() + '円</div></div>'
+        + '<div class="pqty"><button type="button" class="qty-dec">−</button>'
+        + '<input type="number" min="0" max="99" inputmode="numeric" value="' + qty + '" />'
+        + '<button type="button" class="qty-inc">＋</button></div>';
+      function setQty(q) {
+        q = Math.max(0, Math.min(99, q | 0));
+        let e2 = editMealEntries.find(function(e) {
+          return e.pid === pr.id && (e.option || '') === (opt || '');
+        });
+        if (q === 0) {
+          editMealEntries = editMealEntries.filter(function(e) { return e !== e2; });
+        } else if (!e2) {
+          editMealEntries.push({ id: 'em' + Date.now() + Math.random(), pid: pr.id,
+            name: pr.name, option: opt || '', price: pr.price, qty: q, memo: '', isCustom: false });
+        } else {
+          e2.qty = q;
+        }
+        renderEditMealMenu(overlay);
+      }
+      div.querySelector('.qty-dec').addEventListener('click', function() { setQty(qty - 1); });
+      div.querySelector('.qty-inc').addEventListener('click', function() { setQty(qty + 1); });
+      div.querySelector('input').addEventListener('change', function(ev) {
+        setQty(parseInt(ev.target.value) || 0);
+      });
+      grid.appendChild(div);
+    });
+  });
+  let total = 0, count = 0;
+  editMealEntries.forEach(function(e) { total += (e.price || 0) * e.qty; count += e.qty; });
+  totalEl.textContent = '合計: ' + count + '点 / ' + total.toLocaleString() + '円';
 }
 
 ['kidInfant', 'kidElementary'].forEach(id => {
@@ -10714,7 +10873,12 @@ function openEditModal(resId) {
   const otherStore = (resStore === 'revolverd') ? 'torihashi' : 'revolverd';
   const otherLabel = (otherStore === 'revolverd') ? '🥃 リボ' : '🐔 鳥はし';
   const editNoteLabels = ['二次会', '詳細後日', 'カOK'];
-  const editNoteText = stripNoteBadgeText(r.notes || '');
+  // ★ 2026-12-30: 既存の【料理】文はメニュー選択へ戻し、特記欄からは外す
+  const _editMealParsed = parseMealNotesText(stripNoteBadgeText(r.notes || ''));
+  editMealEntries = _editMealParsed.entries;
+  editMealCategory = '';
+  editMealStore = resStore;
+  const editNoteText = _editMealParsed.text;
   overlay.innerHTML =
     '<div class="modal" style="max-width:440px;">'
     + '<h3 style="margin-top:0;">予約を編集（' + (resStore === 'revolverd' ? '🥃 リボ' : '🐔 鳥はし') + '）</h3>'
@@ -10750,6 +10914,13 @@ function openEditModal(resId) {
     +   '</div>'
     +   '<textarea id="editNotes" rows="2">' + escHtml(editNoteText) + '</textarea>'
     + '</div>'
+    + '<div class="field hidden" id="editMealMenuField">'
+    +   '<label>🍱 料理メニュー（店内メニュー・消費税10%）</label>'
+    +   '<div class="cat-tabs" id="editMealCategoryTabs"></div>'
+    +   '<div id="editMealProductGrid"></div>'
+    +   '<div class="takeout-total" id="editMealTotal">合計: 0点 / 0円</div>'
+    +   '<div class="hint">選んだ料理は特記に【料理】として入り、代替レジの伝票にも取り込まれます。特記に手書きの料理が残っていると二重になるので、選んだら手書き分は消してください</div>'
+    + '</div>'
     + '<div style="display:flex;gap:8px;margin-top:8px;">'
     + '<button class="secondary" id="cancelEditBtn" style="flex:1;">やめる</button>'
     + '<button class="primary" id="saveEditBtn" style="flex:1;">保存</button>'
@@ -10769,6 +10940,11 @@ function openEditModal(resId) {
     });
   });
   document.getElementById('cancelEditBtn').addEventListener('click', function() { overlay.remove(); });
+  // ★ 2026-12-30: 編集画面でも「料理あり」のときだけ料理メニューを出す
+  renderEditMealMenu(overlay);
+  document.getElementById('editCourse').addEventListener('change', function() {
+    renderEditMealMenu(overlay);
+  });
   document.getElementById('saveEditBtn').addEventListener('click', function() {
     const newDate   = document.getElementById('editDate').value;
     const newTime   = document.getElementById('editTime').value;
@@ -10782,7 +10958,14 @@ function openEditModal(resId) {
     const editBadges = Array.prototype.slice.call(overlay.querySelectorAll('.edit-note-badge-btn.selected[data-edit-note-badge]'))
       .map(function(btn) { return btn.getAttribute('data-edit-note-badge') || ''; })
       .filter(Boolean);
-    const newNotes  = buildNotesWithBadgeList(editBadges, document.getElementById('editNotes').value);
+    let newNotes  = buildNotesWithBadgeList(editBadges, document.getElementById('editNotes').value);
+    // ★ 2026-12-30: 「料理あり」のとき選んだ料理を【料理】文として特記へ入れる
+    const _editIsMeal = newCourse === 'SM' || newCourse === 'RSM';
+    if (_editIsMeal) {
+      matchEditMealEntries();
+      const _mealText = buildEditMealNotesText();
+      if (_mealText) newNotes = (newNotes ? newNotes + ' ' : '') + _mealText;
+    }
 
     r.date   = newDate;
     r.time   = newTime;
@@ -10793,6 +10976,10 @@ function openEditModal(resId) {
     r.name   = newName;
     r.phone  = newPhone;
     r.notes  = newNotes;
+    r.mealEntries = _editIsMeal
+      ? editMealEntries.filter(function(e) { return e.qty > 0; })
+          .map(function(e) { return Object.assign({}, e); })
+      : [];
     r.kidInfant     = newKidInfant;
     r.kidElementary = newKidElementary;
     saveReservations();
