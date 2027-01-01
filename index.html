@@ -4414,7 +4414,7 @@ function _fetchAndRenderPaySlipForStaff(staffName, year, month, targetElId) {
       }
       // 確定済み：明細を表示
       const yen = function(n) { return '¥' + (parseInt(n, 10) || 0).toLocaleString(); };
-      const hasDeduction = (item.totalDeduction || 0) > 0;
+      const hasDeduction = (item.totalDeduction || 0) !== 0;
       const rowStyle = 'display:flex;justify-content:space-between;font-size:12px;padding:2px 0;';
       const rowStyleBold = 'display:flex;justify-content:space-between;font-size:13px;font-weight:700;padding:3px 0;';
       const hr = '<hr style="margin:6px 0;border:none;border-top:1px dashed #ccc;">';
@@ -4458,6 +4458,8 @@ function _fetchAndRenderPaySlipForStaff(staffName, year, month, targetElId) {
              + '<div style="' + rowStyle + '"><span>所得税</span><span>-' + yen(item.incomeTax) + '</span></div>'
              + '<div style="' + rowStyle + '"><span>住民税</span><span>-' + yen(item.residentialTax) + '</span></div>'
              + '<div style="' + rowStyle + '"><span>雇用保険</span><span>-' + yen(item.employmentInsurance) + '</span></div>'
+             + ((item.yearEndAdjustmentTax || 0) !== 0 ? '<div style="' + rowStyle + '"><span>年末調整過不足税額</span><span>' + (item.yearEndAdjustmentTax < 0 ? '+' : '-') + yen(Math.abs(item.yearEndAdjustmentTax)) + '</span></div>' : '')
+             + ((item.otherDeduction || 0) !== 0 ? '<div style="' + rowStyle + '"><span>その他</span><span>' + (item.otherDeduction < 0 ? '+' : '-') + yen(Math.abs(item.otherDeduction)) + '</span></div>' : '')
              + '<div style="' + rowStyleBold + 'color:#c62828;"><span>控除合計</span><span>-' + yen(item.totalDeduction) + '</span></div>'
              + hrSolid
              + '<div style="' + rowStyleBold + 'font-size:15px;color:#1976d2;"><span>💵 手取り</span><span>' + yen(item.netPay) + '</span></div>';
@@ -4824,6 +4826,8 @@ async function submitBulkPaySlips() {
         incomeTax: 0,
         residentialTax: 0,
         employmentInsurance: 0,
+        yearEndAdjustmentTax: 0,
+        otherDeduction: 0,
         totalDeduction: 0,
         netPay: r.totalGross,
         confirmedBy: (currentUser && currentUser.name) || 'bulk'
@@ -4994,6 +4998,8 @@ async function _oldOpenBulkPaySlipConfirmBody() {
             incomeTax: 0,
             residentialTax: 0,
             employmentInsurance: 0,
+            yearEndAdjustmentTax: 0,
+            otherDeduction: 0,
             totalDeduction: 0,
             netPay: r.totalGross,
             confirmedBy: (currentUser && currentUser.name) || 'bulk'
@@ -5121,13 +5127,21 @@ async function renderPaySlipConfirm(staffName, year, month, workDays, totalMin, 
     + '</div>';
 
   // ★ Claude (2026-07-08): 全アルバイト共通の控除入力欄（デフォルト0、必要時のみ入力）
+  // ★ 2027-01-02 佐藤さん指示: 控除項目に年末調整過不足税額・その他を足し、縦に並べる
+  const _dedRow = function(label, id, allowNegative) {
+    return '<div style="display:flex;justify-content:space-between;font-size:12px;align-items:center;margin-bottom:3px;">'
+      + '<span>' + label + '</span>'
+      + '<input type="number" id="' + id + '" value="0"' + (allowNegative ? '' : ' min="0"')
+      + ' inputmode="numeric" style="width:120px;padding:5px;font-size:12px;text-align:right;border:1px solid #ffb74d;border-radius:4px;" /></div>';
+  };
   html += '<div style="background:#fff3e0;padding:8px;border-radius:6px;margin-bottom:8px;">'
        +   '<div style="font-size:11px;color:#e65100;font-weight:700;margin-bottom:4px;">控除項目（必要な場合のみ入力・不要なら0のままでOK）</div>'
-       +   '<div style="display:grid;grid-template-columns:1fr 1fr 1fr;gap:6px;">'
-       +     '<div><label style="font-size:10px;color:var(--muted);">所得税</label><input type="number" id="psIncomeTax" value="0" min="0" inputmode="numeric" style="width:100%;padding:5px;font-size:12px;border:1px solid #ffb74d;border-radius:4px;" /></div>'
-       +     '<div><label style="font-size:10px;color:var(--muted);">住民税</label><input type="number" id="psResidentialTax" value="0" min="0" inputmode="numeric" style="width:100%;padding:5px;font-size:12px;border:1px solid #ffb74d;border-radius:4px;" /></div>'
-       +     '<div><label style="font-size:10px;color:var(--muted);">雇用保険</label><input type="number" id="psEmploymentIns" value="0" min="0" inputmode="numeric" style="width:100%;padding:5px;font-size:12px;border:1px solid #ffb74d;border-radius:4px;" /></div>'
-       +   '</div>'
+       +   _dedRow('所得税', 'psIncomeTax', false)
+       +   _dedRow('住民税', 'psResidentialTax', false)
+       +   _dedRow('雇用保険', 'psEmploymentIns', false)
+       +   _dedRow('年末調整過不足税額', 'psYearEndAdjTax', true)
+       +   _dedRow('その他', 'psOtherDeduction', true)
+       +   '<div style="font-size:10px;color:var(--muted);">年末調整で還付のときはマイナスで入力（例：-5000）</div>'
        + '</div>';
 
   html += '<button type="button" id="psConfirmBtn" style="width:100%;padding:10px;background:#2e7d32;color:#fff;border:none;border-radius:6px;font-weight:700;font-family:inherit;cursor:pointer;">💾 給料を確定してタイムカードv4に転送</button>'
@@ -5172,7 +5186,9 @@ async function renderPaySlipConfirm(staffName, year, month, workDays, totalMin, 
     const incomeTax = parseInt(document.getElementById('psIncomeTax').value, 10) || 0;
     const residentialTax = parseInt(document.getElementById('psResidentialTax').value, 10) || 0;
     const employmentIns = parseInt(document.getElementById('psEmploymentIns').value, 10) || 0;
-    const totalDeduction = incomeTax + residentialTax + employmentIns;
+    const yearEndAdjTax = parseInt(document.getElementById('psYearEndAdjTax').value, 10) || 0;
+    const otherDeduction = parseInt(document.getElementById('psOtherDeduction').value, 10) || 0;
+    const totalDeduction = incomeTax + residentialTax + employmentIns + yearEndAdjTax + otherDeduction;
     const netPay = totalGross - totalDeduction;
 
     // 時:分 表記
@@ -5187,7 +5203,9 @@ async function renderPaySlipConfirm(staffName, year, month, workDays, totalMin, 
                      + (commuteTaxableVal > 0 ? '通勤手当(課税): ¥' + commuteTaxableVal.toLocaleString() + '\n' : '')
                      + (commuteNonTaxableVal > 0 ? '通勤手当(非課): ¥' + commuteNonTaxableVal.toLocaleString() + '\n' : '')
                      + '支給合計: ¥' + totalGross.toLocaleString() + '\n'
-                     + (totalDeduction > 0
+                     + (yearEndAdjTax !== 0 ? '年末調整過不足税額: ¥' + yearEndAdjTax.toLocaleString() + '\n' : '')
+                     + (otherDeduction !== 0 ? 'その他控除: ¥' + otherDeduction.toLocaleString() + '\n' : '')
+                     + (totalDeduction !== 0
                          ? '控除合計: ¥' + totalDeduction.toLocaleString() + '\n'
                          : '控除: なし\n')
                      + '手取り: ¥' + netPay.toLocaleString() + '\n\n'
@@ -5222,6 +5240,8 @@ async function renderPaySlipConfirm(staffName, year, month, workDays, totalMin, 
         incomeTax: incomeTax,
         residentialTax: residentialTax,
         employmentInsurance: employmentIns,
+        yearEndAdjustmentTax: yearEndAdjTax,
+        otherDeduction: otherDeduction,
         totalDeduction: totalDeduction,
         netPay: netPay,
         confirmedBy: (currentUser && currentUser.name) || (currentUser && currentUser.email) || 'unknown'
@@ -8203,7 +8223,7 @@ window.addEventListener('DOMContentLoaded', () => {
 // 強制リロードせず、下部バナーで知らせるだけにする。
 // ※ デプロイ時は APP_BUILD と version.json の build を同じ値に更新すること。
 // ============================================================
-const APP_BUILD = '20261230-1734';
+const APP_BUILD = '20270102-0727';
 let _pendingBuild = null;
 
 function _isSafeToAutoReload() {
