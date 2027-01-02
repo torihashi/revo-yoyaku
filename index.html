@@ -4468,6 +4468,9 @@ function _fetchAndRenderPaySlipForStaff(staffName, year, month, targetElId) {
              + '<div style="' + rowStyleBold + 'font-size:15px;color:#1976d2;"><span>💵 手取り</span><span>' + yen(item.netPay) + '</span></div>';
       }
 
+      if (item.memo) {
+        html += hr + '<div style="font-size:12px;"><span style="color:#33691e;font-weight:700;">備考</span><div style="white-space:pre-wrap;margin-top:2px;">' + escapeAttr(item.memo) + '</div></div>';
+      }
       html +=   '</div>'
         +     '<div style="font-size:10px;color:var(--muted);text-align:right;margin-top:6px;">' + escapeAttr(item.confirmedAt || '') + ' に確定</div>'
         + '</div>';
@@ -5150,6 +5153,12 @@ async function renderPaySlipConfirm(staffName, year, month, workDays, totalMin, 
        +   '<div style="font-size:10px;color:var(--muted);">年末調整で還付のときは、金額を入れてから「±」ボタンを押してマイナスにしてください</div>'
        + '</div>';
 
+  // ★ 2027-01-02 佐藤さん指示: 給料欄に備考欄（コメントを残せる）
+  html += '<div style="background:#f1f8e9;padding:8px;border-radius:6px;margin-bottom:8px;">'
+       +   '<div style="font-size:11px;color:#33691e;font-weight:700;margin-bottom:4px;">備考（コメント・任意）</div>'
+       +   '<textarea id="psMemo" rows="2" placeholder="例：年末調整還付あり／交通費精算含む" style="width:100%;padding:6px;font-size:12px;border:1px solid #aed581;border-radius:4px;font-family:inherit;box-sizing:border-box;"></textarea>'
+       + '</div>';
+
   html += '<button type="button" id="psConfirmBtn" style="width:100%;padding:10px;background:#2e7d32;color:#fff;border:none;border-radius:6px;font-weight:700;font-family:inherit;cursor:pointer;">💾 給料を確定してタイムカードv4に転送</button>'
        +  '<div id="psResult" style="margin-top:6px;font-size:11px;text-align:center;"></div>';
 
@@ -5193,6 +5202,7 @@ async function renderPaySlipConfirm(staffName, year, month, workDays, totalMin, 
     const residentialTax = parseInt(document.getElementById('psResidentialTax').value, 10) || 0;
     const employmentIns = parseInt(document.getElementById('psEmploymentIns').value, 10) || 0;
     const yearEndAdjTax = parseInt(document.getElementById('psYearEndAdjTax').value, 10) || 0;
+    const psMemoVal = (document.getElementById('psMemo').value || '').trim();
     const otherDeduction = parseInt(document.getElementById('psOtherDeduction').value, 10) || 0;
     const totalDeduction = incomeTax + residentialTax + employmentIns + yearEndAdjTax + otherDeduction;
     const netPay = totalGross - totalDeduction;
@@ -5214,7 +5224,9 @@ async function renderPaySlipConfirm(staffName, year, month, workDays, totalMin, 
                      + (totalDeduction !== 0
                          ? '控除合計: ¥' + totalDeduction.toLocaleString() + '\n'
                          : '控除: なし\n')
-                     + '手取り: ¥' + netPay.toLocaleString() + '\n\n'
+                     + '手取り: ¥' + netPay.toLocaleString() + '\n'
+                     + (psMemoVal ? '備考: ' + psMemoVal + '\n' : '')
+                     + '\n'
                      + 'よろしいですか？';
     if (!confirm(confirmMsg)) {
       btn.disabled = false;
@@ -5248,6 +5260,7 @@ async function renderPaySlipConfirm(staffName, year, month, workDays, totalMin, 
         employmentInsurance: employmentIns,
         yearEndAdjustmentTax: yearEndAdjTax,
         otherDeduction: otherDeduction,
+        memo: psMemoVal,
         totalDeduction: totalDeduction,
         netPay: netPay,
         confirmedBy: (currentUser && currentUser.name) || (currentUser && currentUser.email) || 'unknown'
@@ -8229,7 +8242,7 @@ window.addEventListener('DOMContentLoaded', () => {
 // 強制リロードせず、下部バナーで知らせるだけにする。
 // ※ デプロイ時は APP_BUILD と version.json の build を同じ値に更新すること。
 // ============================================================
-const APP_BUILD = '20270102-0735';
+const APP_BUILD = '20270102-1654';
 let _pendingBuild = null;
 
 function _isSafeToAutoReload() {
